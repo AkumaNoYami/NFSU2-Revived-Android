@@ -529,6 +529,7 @@ public final class LauncherActivity extends Activity {
         // optionsList.addView(optionRow("Extra Options", extraOptionsSummary(), this::chooseExtraOptions));
         // optionsList.addView(optionRow("Freeroam Online (beta)", GameOptions.isRoamEnabled(this) ? "On" : "Off", this::toggleFreeRoam));
         // optionsList.addView(optionRow("Ghost Mode", GameOptions.isGhostModeEnabled(this) ? "On" : "Off", this::toggleGhostMode));
+        optionsList.addView(optionRow("Second screen map", GameOptions.isDualScreenMap(this) ? "On (dual-screen devices)" : "Off", this::toggleDualScreenMap));
         optionsList.addView(optionRow("Online Server", serverStatusSummary(), this::chooseOnlineServer));
         // optionsList.addView(optionRow("Room Name", GameOptions.roamRoom(this).isEmpty() ? "Default (Public)" : GameOptions.roamRoom(this), this::chooseRoamRoom));
         // optionsList.addView(optionRow("Crew Name", GameOptions.roamCrew(this).isEmpty() ? "None" : GameOptions.roamCrew(this), this::chooseRoamCrew));
@@ -728,6 +729,11 @@ public final class LauncherActivity extends Activity {
     private void toggleFreeRoam() {
         boolean next = !GameOptions.isRoamEnabled(this);
         GameOptions.setRoamEnabled(this, next);
+        refreshOptions();
+    }
+
+    private void toggleDualScreenMap() {
+        GameOptions.setDualScreenMap(this, !GameOptions.isDualScreenMap(this));
         refreshOptions();
     }
 

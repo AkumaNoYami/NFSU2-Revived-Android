@@ -277,6 +277,17 @@ public final class GameOptions {
 
     static final String ROAM_GHOST = "roam_ghost";
 
+    /** Companion map on a second display (AYN Thor and similar); does nothing on single-screen devices. */
+    static final String DUAL_SCREEN_MAP = "dual_screen_map";
+
+    public static boolean isDualScreenMap(Context context) {
+        return prefs(context).getBoolean(DUAL_SCREEN_MAP, true);
+    }
+
+    static void setDualScreenMap(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(DUAL_SCREEN_MAP, enabled).apply();
+    }
+
     public static boolean isGhostModeEnabled(Context context) {
         return prefs(context).getBoolean(ROAM_GHOST, true);
     }

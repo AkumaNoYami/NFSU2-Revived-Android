@@ -69,6 +69,11 @@ public final class RoamNativeBridge {
     public static native float nativeGetCarSpeedKmH();
     public static native int nativeGetCarNos();
     public static native boolean nativeIsNosActive();
+    /**
+     * Snapshot for the second-screen map. out = [ownValid, x, y, heading, kmh, nitro%, n, (kind, x, y, heading) * n];
+     * returns n (the players listed), or -1 if out is too small.
+     */
+    public static native int nativeGetMapState(float[] out);
 
     public static void setGameDataDir(String path) {
         if (path == null || path.trim().isEmpty()) return;

@@ -8269,10 +8269,67 @@ void roam_game_frame(CPU *c){
 #endif
 }
 
+
+/* ---- dual-screen companion map (AYN Thor and other two-display devices) -------------------------
+ * The players around us, in world metres, published once per frame on the guest thread (map_publish, from
+ * roam_game_hud) and copied out under the platform lock by roam_game_map_peers for the Java side's map on the
+ * second display.  Per entry: kind (0: a peer of the room, 1: a player the hub reports near us), x, y, heading
+ * (radians, world x towards y).  Read-only: nothing here touches the game's memory or the network. */
+#define MAPPUB_MAX 64
+static float g_mappub[MAPPUB_MAX * 4];
+static int   g_mappub_n;
+
+static void map_publish(void){
+    float tmp[MAPPUB_MAX * 4]; int n = 0;
+    if (O.on && g_net_ok){
+        for (int i = 0; i < g_npv && n < MAPPUB_MAX; i++){
+            const PeerView *v = &g_pv[i];
+            if (!v->have_pose || !v->visible) continue;
+            float f[3], l[3], u[3]; rc_q2m(v->pose.q, f, l, u);
+            tmp[n * 4 + 0] = 0.f;
+            tmp[n * 4 + 1] = v->pose.p[0];
+            tmp[n * 4 + 2] = v->pose.p[1];
+            tmp[n * 4 + 3] = rc_atan2f(f[1], f[0]);
+            n++;
+        }
+        int peers = n;
+        int64_t host = roam_plat_now_us();
+        for (int i = 0; i < g_nr_n && n < MAPPUB_MAX; i++){
+            float x, y; nr_where(i, host, &x, &y);
+            int dup = 0;
+            for (int j = 0; j < peers && !dup; j++){
+                float dx = tmp[j * 4 + 1] - x, dy = tmp[j * 4 + 2] - y;
+                dup = dx * dx + dy * dy < 8.f * 8.f;       /* the same player, already listed as a peer */
+            }
+            if (dup) continue;
+            tmp[n * 4 + 0] = 1.f;
+            tmp[n * 4 + 1] = x;
+            tmp[n * 4 + 2] = y;
+            tmp[n * 4 + 3] = (float)(int16_t)((uint16_t)g_nr_e[i].heading << 8) * (3.14159265f / 32768.f);
+            n++;
+        }
+    }
+    roam_plat_lock();
+    memcpy(g_mappub, tmp, (size_t)n * 4u * sizeof(float));
+    g_mappub_n = n;
+    roam_plat_unlock();
+}
+
+/* any thread: up to max entries (4 floats each) into out; returns how many */
+int roam_game_map_peers(float *out, int max){
+    int n;
+    roam_plat_lock();
+    n = g_mappub_n < max ? g_mappub_n : max;
+    if (n > 0) memcpy(out, g_mappub, (size_t)n * 4u * sizeof(float));
+    roam_plat_unlock();
+    return n;
+}
+
 /* the port's hook after the HUD update (roam.c, in 0x600590 behind its call
  * of 0x4EC5A0, on the guest thread): the names over friends' cars, placed
  * with this frame's camera, where the game places its own */
 void roam_game_hud(CPU *c){
+    map_publish();                       /* dual-screen companion map: the players as of this frame (none when roam is off) */
     if (!O.on || !g_net_ok) return;
     uint64_t t0 = rh_ns();
     tags_update(c);

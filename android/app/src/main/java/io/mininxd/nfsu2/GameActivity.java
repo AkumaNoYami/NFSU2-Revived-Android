@@ -30,6 +30,7 @@ import android.util.Log;
 
 /** Storage permission gateway for the fixed Internal storage/nfsu2 directory. */
 public final class GameActivity extends NativeActivity {
+    private DualScreenMap dualScreenMap;   // second-display map (AYN Thor etc.), created in onResume
     private static volatile GameActivity s_instance = null;
     private static volatile String s_cachedNews = null;
     private static final String DEFAULT_NEWS_CONTENT =
@@ -862,6 +863,7 @@ public final class GameActivity extends NativeActivity {
     }
     @Override protected void onPause() {
         foreground=false;
+        if (dualScreenMap != null) dualScreenMap.stop();
         stopCompanionTicker();
         holdLanBroadcasts(false);
         updateTiltSensor();
@@ -877,6 +879,8 @@ public final class GameActivity extends NativeActivity {
     @Override protected void onResume() {
         super.onResume();
         foreground=true;
+        if (dualScreenMap == null) dualScreenMap = new DualScreenMap(this);
+        dualScreenMap.start();
         GpuClockGovernor.resume();
         requestGameAudioFocus();
         startCompanionTicker();

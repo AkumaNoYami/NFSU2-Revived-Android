@@ -6260,6 +6260,53 @@ JNIEXPORT jboolean JNICALL Java_io_mininxd_nfsu2_net_RoamNativeBridge_nativeIsNo
     return (MR32(n + 0x420u) != 0) ? JNI_TRUE : JNI_FALSE;
 }
 
+
+/* Dual-screen companion map: a snapshot of the world for the Java side's map on a second display.
+ * out layout (floats): [0] own car valid (0/1), [1] x, [2] y (world metres, the car's centre), [3] heading (rad,
+ * from its velocity, held while it nearly stands), [4] speed km/h, [5] nitrous %, [6] n entries, then n * 4:
+ * kind (0 peer, 1 hub player), x, y, heading.  Returns the number of entries, or -1 when out is too small. */
+extern int roam_game_map_peers(float *out, int max);
+#define MAP_STATE_HEAD 7
+#define MAP_STATE_MAX  64
+
+JNIEXPORT jint JNICALL Java_io_mininxd_nfsu2_net_RoamNativeBridge_nativeGetMapState(
+        JNIEnv *env, jclass clazz, jfloatArray out) {
+    (void)clazz;
+    static float s_last_heading = 0.0f;
+    float buf[MAP_STATE_HEAD + MAP_STATE_MAX * 4];
+    if (!out || (*env)->GetArrayLength(env, out) < MAP_STATE_HEAD) return -1;
+    memset(buf, 0, sizeof buf);
+
+    uint32_t car = get_driving_car();
+    if (car && rh_mem_committed(car + CAR_POS, 12)) {
+        float x = MRF32(car + CAR_POS), y = MRF32(car + CAR_POS + 4u);
+        if (x == x && y == y && x > -1e6f && x < 1e6f && y > -1e6f && y < 1e6f) {
+            buf[0] = 1.0f; buf[1] = x; buf[2] = y;
+            if (rh_mem_committed(car + 0x70u, 8)) {
+                float vx = MRF32(car + 0x70u), vy = MRF32(car + 0x74u);
+                if (vx == vx && vy == vy && vx * vx + vy * vy > 4.0f)   /* faster than 2 m/s */
+                    s_last_heading = atan2f(vy, vx);
+            }
+            buf[3] = s_last_heading;
+            buf[4] = get_car_speed_mps(car) * 3.6f;
+            uint32_t n = car + 0x40u;
+            if (g_p_mem_base && *g_p_mem_base && rh_mem_committed(n + 0x414u, 16)) {
+                uint32_t full = MR32(n + 0x414u), left = MR32(n + 0x41cu);
+                buf[5] = full ? (float)((left * 100u) / full) : 0.0f;
+            }
+        }
+    }
+
+    jsize cap = (*env)->GetArrayLength(env, out);
+    int maxe = (int)((cap - MAP_STATE_HEAD) / 4);
+    if (maxe > MAP_STATE_MAX) maxe = MAP_STATE_MAX;
+    if (maxe < 0) maxe = 0;
+    int n = maxe > 0 ? roam_game_map_peers(buf + MAP_STATE_HEAD, maxe) : 0;
+    buf[6] = (float)n;
+    (*env)->SetFloatArrayRegion(env, out, 0, (jsize)(MAP_STATE_HEAD + n * 4), buf);
+    return n;
+}
+
 #ifdef __cplusplus
 }
 #endif
