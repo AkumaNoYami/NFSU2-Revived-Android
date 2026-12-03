@@ -66,7 +66,8 @@ public final class LauncherActivity extends Activity {
 
     private LinearLayout optionsList;
     private TextView status;
-    private Button play, access, downloadFiles, chooseLocation;
+    private Button play, playOffline, access, downloadFiles, chooseLocation;
+    private boolean launchOffline;   // which PLAY button started this launch: no network at all when true
     private Button btnPresetPerformance, btnPresetBalanced, btnPresetOriginal, btnPresetCustom;
     public static Context sAppContext = null;
     public static String sCustomGamePath = null;
@@ -172,6 +173,7 @@ public final class LauncherActivity extends Activity {
         AdhocRoamClient.getInstance().queryServerPlayers(this, () -> {
             if (resumed) runOnUiThread(this::refreshOptions);
         });
+        CloudSaves.afterPlay(this);      // an online session's changed saves go up to the cloud
         String crash = Diagnostics.unreportedCrash(this);
         if (crash != null) {
             Diagnostics.acknowledgeCrashes(this);
@@ -232,11 +234,17 @@ public final class LauncherActivity extends Activity {
         chooseParams.topMargin = dp(4);
         card.addView(chooseLocation, chooseParams);
 
-        play = actionButton("PLAY", true);
-        play.setOnClickListener(view -> play());
+        play = actionButton("PLAY ONLINE", true);
+        play.setOnClickListener(view -> play(false));
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(-1, dp(54));
         playParams.topMargin = dp(8);
         left.addView(play, playParams);
+
+        playOffline = actionButton("PLAY OFFLINE", false);
+        playOffline.setOnClickListener(view -> play(true));
+        LinearLayout.LayoutParams playOfflineParams = new LinearLayout.LayoutParams(-1, dp(44));
+        playOfflineParams.topMargin = dp(6);
+        left.addView(playOffline, playOfflineParams);
 
         // Presets: Low, High, Original
         LinearLayout presetContainer = new LinearLayout(this);
@@ -315,6 +323,8 @@ public final class LauncherActivity extends Activity {
         status.setVisibility(ready || (!displayPath.isEmpty() && !exe) ? View.VISIBLE : View.GONE);
         play.setEnabled(ready);
         play.setAlpha(ready ? 1f : .45f);
+        playOffline.setEnabled(ready);
+        playOffline.setAlpha(ready ? 1f : .45f);
         access.setVisibility(allowed ? View.GONE : View.VISIBLE);
         chooseLocation.setText(ready ? "Change Game Folder" : "Choose Game Folder");
         chooseLocation.setVisibility(allowed ? View.VISIBLE : View.GONE);
@@ -530,6 +540,8 @@ public final class LauncherActivity extends Activity {
         // optionsList.addView(optionRow("Freeroam Online (beta)", GameOptions.isRoamEnabled(this) ? "On" : "Off", this::toggleFreeRoam));
         // optionsList.addView(optionRow("Ghost Mode", GameOptions.isGhostModeEnabled(this) ? "On" : "Off", this::toggleGhostMode));
         optionsList.addView(optionRow("Second screen map", GameOptions.isDualScreenMap(this) ? "On (dual-screen devices)" : "Off", this::toggleDualScreenMap));
+        optionsList.addView(optionRow("Cloud saves (online only)", CloudSaves.summary(this),
+                () -> CloudSaves.showSettings(this, this::refreshOptions)));
         optionsList.addView(optionRow("Online Server", serverStatusSummary(), this::chooseOnlineServer));
         // optionsList.addView(optionRow("Room Name", GameOptions.roamRoom(this).isEmpty() ? "Default (Public)" : GameOptions.roamRoom(this), this::chooseRoamRoom));
         // optionsList.addView(optionRow("Crew Name", GameOptions.roamCrew(this).isEmpty() ? "None" : GameOptions.roamCrew(this), this::chooseRoamCrew));
@@ -855,12 +867,14 @@ public final class LauncherActivity extends Activity {
     private void probeDriver(boolean thenPlay) {
         playAfterProbe = thenPlay;
         play.setEnabled(false);
+        playOffline.setEnabled(false);
         try {
             Intent intent = new Intent(this, GpuProbeActivity.class);
             intent.putExtra("backend", GameOptions.getEffectiveGraphicsBackend(this));
             startActivityForResult(intent, REQUEST_DRIVER_PROBE);
         } catch (Exception error) {
             play.setEnabled(true);
+            playOffline.setEnabled(true);
             playAfterProbe = false;
             message("Driver Check", "Could not check driver: " + error.getMessage());
         }
@@ -868,6 +882,7 @@ public final class LauncherActivity extends Activity {
 
     private void showDriverReport(String report) {
         play.setEnabled(true);
+        playOffline.setEnabled(true);
         try {
             org.json.JSONObject gpu = new org.json.JSONObject(report);
             boolean failed = gpu.optBoolean("driverLoadFailed") || gpu.has("probeError");
@@ -1127,8 +1142,10 @@ public final class LauncherActivity extends Activity {
 
     // ---- Launch ----------------------------------------------------------------------------------------
 
-    private void play() {
-        launch();
+    private void play(boolean offline) {
+        launchOffline = offline;
+        // PLAY ONLINE reconciles the cloud saves first (nothing happens without a passphrase); PLAY OFFLINE never does
+        if (offline) launch(); else CloudSaves.beforePlay(this, this::launch);
     }
 
     private void launch() {
@@ -1165,6 +1182,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("region", GameOptions.regionCode(this))
                 .putExtra("speedometer", GameOptions.speedometerPosition(this))
                 .putExtra("consolePad", GameOptions.isConsolePad(this))
+                .putExtra("offline", launchOffline)
                 .putExtra("onlineServer", GameOptions.onlineServer(this))
                 .putExtra("driverLoader", loader)
                 .putExtra("graphicsBackend", GameOptions.getEffectiveGraphicsBackend(this))

@@ -597,7 +597,11 @@ public final class GameActivity extends NativeActivity {
         nativeForwardCulling(true);
         String server = launch.getStringExtra("onlineServer");
         String configuredServer = GameOptions.validServer(server) ? server : GameOptions.onlineServer(this);
-        boolean useLocalBridge = io.mininxd.nfsu2.net.EahubClassicOnline.shouldUseLocalBridge(configuredServer);
+        // PLAY OFFLINE: no roam client, no local online bridge, no server polling, and the game's own Online menu
+        // points at this device (127.0.0.1), so nothing leaves it.
+        final boolean offline = launch.getBooleanExtra("offline", false);
+        if (offline) android.util.Log.i("GameActivity", "Offline mode: networking is not started");
+        boolean useLocalBridge = !offline && io.mininxd.nfsu2.net.EahubClassicOnline.shouldUseLocalBridge(configuredServer);
         try {
             // Default eahub.eu uses classic SSL prefix (*pcnfs05.ea.com) and Prometheus Adhoc;
             // custom servers (e.g. nfsu2.xyz) strip '*' and tunnel via HTTPS/WSS LocalOnlineBridge.
@@ -609,10 +613,11 @@ public final class GameActivity extends NativeActivity {
         } else {
             // Classic server (eahub.eu or custom): gethostbyname in guest_network.inc
             // redirects all *.ea.com DNS lookups to this host directly over plain/SSL DirtySock.
-            String eaNationServer = GameOptions.isEahubClassic(configuredServer) ? "eahub.eu" : configuredServer;
+            String eaNationServer = offline ? "127.0.0.1"
+                    : GameOptions.isEahubClassic(configuredServer) ? "eahub.eu" : configuredServer;
             nativeOnlineServer(eaNationServer);
         }
-        io.mininxd.nfsu2.net.EahubClassicOnline.logStartup(this, configuredServer, !useLocalBridge);
+        if (!offline) io.mininxd.nfsu2.net.EahubClassicOnline.logStartup(this, configuredServer, !useLocalBridge);
         minimapTop = launch.getBooleanExtra("minimapTop", "top".equalsIgnoreCase(GameOptions.get(this, GameOptions.MINIMAP)));
         speedometerPosition = launch.getIntExtra("speedometer", GameOptions.speedometerPosition(this));
         nativeMinimapTop(minimapTop);
@@ -660,7 +665,7 @@ public final class GameActivity extends NativeActivity {
 
         boolean isWs = useLocalBridge;  // only WS-based servers need Adhoc via LocalOnlineBridge
         boolean roamEnabled = launch.getBooleanExtra("roamEnabled", GameOptions.isRoamEnabled(this));
-        if (roamEnabled || isWs) {
+        if (!offline && (roamEnabled || isWs)) {
             String roamServer;
             if (isWs) {
                 // Custom nfsu2-web server hosts both /players over HTTPS and /lan over WSS on configuredServer

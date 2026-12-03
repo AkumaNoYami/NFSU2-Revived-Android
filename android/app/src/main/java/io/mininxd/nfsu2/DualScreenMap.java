@@ -34,8 +34,7 @@ import java.util.Locale;
  * Companion map for dual-screen Android handhelds (AYN Thor and similar).
  *
  * When a second display is present, a {@link Presentation} shows a live radar on it: the player's car, the
- * other free-roam players around (nfsu2.xyz / Prometheus), speed and nitrous, plus a trail of every road the
- * car has driven (kept between sessions, so it slowly becomes a street map).  Everything is read-only: the
+ * other free-roam players around (nfsu2.xyz / Prometheus), speed and nitrous.  Everything is read-only: the
  * data comes from {@link RoamNativeBridge#nativeGetMapState}, a snapshot of the game's own car and the roam
  * engine's player list.  On a single-screen phone nothing is created.
  *
@@ -142,17 +141,11 @@ public final class DualScreenMap {
         private static final float[] RADII = {100f, 200f, 400f, 800f};   // metres from the middle to the nearest edge
         private static final int MODE_HEADING_UP = 0, MODE_NORTH_UP = 1, MODE_NORTH_UP_MIRRORED = 2;
         private static final String[] MODE_NAMES = {"Heading up", "North up", "North up (mirrored)"};
-        private static final int TRAIL_MAX = 24000;     // points
-        private static final float TRAIL_STEP_M = 6f;
 
         private final float[] state = new float[HEAD + MAX_ENTRIES * 4];
-        private final float[] trail = new float[TRAIL_MAX * 2];
-        private int trailN = 0;
-        private int trailSaved = 0;
-        private float lastTx = Float.NaN, lastTy = Float.NaN;
 
         private final Paint bg = new Paint(), ring = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
-                trailPaint = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG),
+                fill = new Paint(Paint.ANTI_ALIAS_FLAG),
                 stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path arrow = new Path();
         private final float density;
@@ -186,13 +179,11 @@ public final class DualScreenMap {
             ring.setColor(Color.argb(70, 150, 170, 200));
             text.setColor(Color.WHITE);
             text.setTextSize(15f * density);
-            trailPaint.setColor(Color.argb(200, 90, 200, 255));
-            trailPaint.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeWidth(1.5f * density);
             stroke.setColor(Color.argb(220, 0, 0, 0));
             arrow.moveTo(0f, -1f); arrow.lineTo(0.75f, 0.9f); arrow.lineTo(0f, 0.45f); arrow.lineTo(-0.75f, 0.9f); arrow.close();
-            loadTrail();
+            try { new File(context.getFilesDir(), "dualscreen_trail.bin").delete(); } catch (Throwable ignored) {}   // trail of older builds
             gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override public boolean onDown(MotionEvent e) { return true; }
                 @Override public boolean onSingleTapUp(MotionEvent e) {
@@ -210,7 +201,7 @@ public final class DualScreenMap {
         }
 
         void begin() { if (running) return; running = true; post(tick); }
-        void end() { running = false; removeCallbacks(tick); saveTrail(); }
+        void end() { running = false; removeCallbacks(tick); }
 
         @Override public boolean onTouchEvent(MotionEvent e) { return gestures.onTouchEvent(e); }
 
@@ -223,45 +214,7 @@ public final class DualScreenMap {
             haveOwn = state[0] > 0.5f;
             if (haveOwn) {
                 ownX = state[1]; ownY = state[2]; ownHeading = state[3];
-                float dx = ownX - lastTx, dy = ownY - lastTy;
-                if (Float.isNaN(lastTx) || dx * dx + dy * dy >= TRAIL_STEP_M * TRAIL_STEP_M) {
-                    if (Float.isNaN(lastTx) || dx * dx + dy * dy < 400f * 400f) addTrail(ownX, ownY);   // not across a teleport
-                    lastTx = ownX; lastTy = ownY;
-                }
             }
-        }
-
-        private void addTrail(float x, float y) {
-            if (trailN >= TRAIL_MAX) {                   // drop the oldest quarter
-                int drop = TRAIL_MAX / 4;
-                System.arraycopy(trail, drop * 2, trail, 0, (TRAIL_MAX - drop) * 2);
-                trailN -= drop;
-                trailSaved = 0;
-            }
-            trail[trailN * 2] = x; trail[trailN * 2 + 1] = y; trailN++;
-        }
-
-        // The trail is kept between sessions: <files>/dualscreen_trail.bin (count, then x/y floats)
-        private File trailFile() { return new File(getContext().getFilesDir(), "dualscreen_trail.bin"); }
-
-        private void loadTrail() {
-            File f = trailFile();
-            if (!f.isFile()) return;
-            try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) {
-                int n = in.readInt();
-                if (n < 0 || n > TRAIL_MAX) return;
-                for (int i = 0; i < n * 2; i++) trail[i] = in.readFloat();
-                trailN = n; trailSaved = n;
-            } catch (Throwable t) { trailN = 0; }
-        }
-
-        private void saveTrail() {
-            if (trailN == trailSaved) return;
-            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(trailFile())))) {
-                out.writeInt(trailN);
-                for (int i = 0; i < trailN * 2; i++) out.writeFloat(trail[i]);
-                trailSaved = trailN;
-            } catch (Throwable t) { Log.w(TAG, "trail not saved: " + t); }
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -285,16 +238,6 @@ public final class DualScreenMap {
             }
 
             if (haveOwn) {
-                // the trail, drawn in world coordinates through the canvas matrix
-                c.save();
-                c.translate(cx, cy);
-                c.rotate(rot);
-                c.scale(scale, sy);
-                c.translate(-ownX, -ownY);
-                trailPaint.setStrokeWidth(5f * density / scale);
-                if (trailN > 0) c.drawPoints(trail, 0, trailN * 2, trailPaint);
-                c.restore();
-
                 // the other players
                 int n = Math.max(0, Math.min(MAX_ENTRIES, (int) state[6]));
                 for (int i = 0; i < n; i++) {
