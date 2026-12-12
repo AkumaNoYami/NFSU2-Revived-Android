@@ -136,7 +136,7 @@ public final class DualScreenMap {
     // ------------------------------------------------------------------------------------------------
 
     static final class MapView extends View {
-        private static final int HEAD = 7;            // see nativeGetMapState
+        private static final int HEAD = 8;            // see nativeGetMapState
         private static final int MAX_ENTRIES = 64;
         private static final float[] RADII = {100f, 200f, 400f, 800f};   // metres from the middle to the nearest edge
         private static final int MODE_HEADING_UP = 0, MODE_NORTH_UP = 1, MODE_NORTH_UP_MIRRORED = 2;
@@ -315,6 +315,13 @@ public final class DualScreenMap {
             text.setColor(Color.argb(210, 200, 215, 240));
             String s = "Players nearby: " + players;
             c.drawText(s, w - pad - text.measureText(s), pad + 14f * density, text);
+            int fl = (int) state[7];
+            text.setTextSize(11f * density);
+            text.setColor(Color.argb(170, 190, 205, 230));
+            String st = (fl & 1) == 0 ? "roam: OFF in the game"
+                    : (fl & 2) == 0 ? "roam: on, network NOT up"
+                    : "roam: on · cars " + ((fl >> 8) & 255) + " · hub " + ((fl >> 16) & 255);
+            c.drawText(st, w - pad - text.measureText(st), pad + 30f * density, text);
 
             text.setTextSize(11f * density);
             text.setColor(Color.argb(140, 190, 200, 220));

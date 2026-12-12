@@ -6263,10 +6263,11 @@ JNIEXPORT jboolean JNICALL Java_io_mininxd_nfsu2_net_RoamNativeBridge_nativeIsNo
 
 /* Dual-screen companion map: a snapshot of the world for the Java side's map on a second display.
  * out layout (floats): [0] own car valid (0/1), [1] x, [2] y (world metres, the car's centre), [3] heading (rad,
- * from its velocity, held while it nearly stands), [4] speed km/h, [5] nitrous %, [6] n entries, then n * 4:
+ * from its velocity, held while it nearly stands), [4] speed km/h, [5] nitrous %, [6] n entries, [7] roam status flags, then n * 4:
  * kind (0 peer, 1 hub player), x, y, heading.  Returns the number of entries, or -1 when out is too small. */
 extern int roam_game_map_peers(float *out, int max);
-#define MAP_STATE_HEAD 7
+extern int roam_game_map_flags(void);
+#define MAP_STATE_HEAD 8
 #define MAP_STATE_MAX  64
 
 JNIEXPORT jint JNICALL Java_io_mininxd_nfsu2_net_RoamNativeBridge_nativeGetMapState(
@@ -6303,6 +6304,7 @@ JNIEXPORT jint JNICALL Java_io_mininxd_nfsu2_net_RoamNativeBridge_nativeGetMapSt
     if (maxe < 0) maxe = 0;
     int n = maxe > 0 ? roam_game_map_peers(buf + MAP_STATE_HEAD, maxe) : 0;
     buf[6] = (float)n;
+    buf[7] = (float)roam_game_map_flags();
     (*env)->SetFloatArrayRegion(env, out, 0, (jsize)(MAP_STATE_HEAD + n * 4), buf);
     return n;
 }

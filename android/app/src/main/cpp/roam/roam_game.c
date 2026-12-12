@@ -8278,6 +8278,7 @@ void roam_game_frame(CPU *c){
 #define MAPPUB_MAX 64
 static float g_mappub[MAPPUB_MAX * 4];
 static int   g_mappub_n;
+static int   g_mappub_flags;                  /* bit 0 roam on, bit 1 network up, bits 8..15 peers known, bits 16..23 hub players near */
 
 static void map_publish(void){
     float tmp[MAPPUB_MAX * 4]; int n = 0;
@@ -8309,10 +8310,20 @@ static void map_publish(void){
             n++;
         }
     }
+    int flags = (O.on ? 1 : 0) | (g_net_ok ? 2 : 0)
+              | ((g_npv > 255 ? 255 : g_npv) << 8) | ((g_nr_n > 255 ? 255 : g_nr_n) << 16);
     roam_plat_lock();
     memcpy(g_mappub, tmp, (size_t)n * 4u * sizeof(float));
     g_mappub_n = n;
+    g_mappub_flags = flags;
     roam_plat_unlock();
+}
+
+/* any thread: the status flags of the last published frame (see g_mappub_flags) */
+int roam_game_map_flags(void){
+    int f;
+    roam_plat_lock(); f = g_mappub_flags; roam_plat_unlock();
+    return f;
 }
 
 /* any thread: up to max entries (4 floats each) into out; returns how many */
